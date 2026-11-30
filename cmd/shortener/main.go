@@ -1,7 +1,9 @@
 package main
 
 import (
+	"github.com/go-chi/chi/v5"
 	"io"
+	"log"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
@@ -73,16 +75,19 @@ func handleGet(res http.ResponseWriter, req *http.Request) {
 	http.Redirect(res, req, url, http.StatusTemporaryRedirect)
 }
 
-func main() {
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /{$}", handlePost)
-	mux.HandleFunc("GET /{id}", handleGet)
-	mux.HandleFunc("/", func(res http.ResponseWriter, req *http.Request) {
-		http.Error(res, "bad request", http.StatusBadRequest)
-	})
+func newRouter() chi.Router {
+	r := chi.NewRouter()
+	r.Post("/", handlePost)
+	r.Get("/{id}", handleGet)
 
-	err := http.ListenAndServe(`:8080`, mux)
-	if err != nil {
-		panic(err)
+	badRequest := func(res http.ResponseWriter, req *http.Request) {
+		http.Error(res, "bad request", http.StatusBadRequest)
 	}
+	r.NotFound(badRequest)
+	r.MethodNotAllowed(badRequest)
+	return r
+}
+
+func main() {
+	log.Fatal(http.ListenAndServe(":8080", newRouter()))
 }
