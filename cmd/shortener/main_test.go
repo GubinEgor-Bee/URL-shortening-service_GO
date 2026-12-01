@@ -41,12 +41,13 @@ func Test_handlePost(t *testing.T) {
 			},
 		},
 	}
+	handler := handlePost("http://localhost:8080")
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 
 			request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tt.body))
 			w := httptest.NewRecorder()
-			handlePost(w, request)
+			handler(w, request)
 			res := w.Result()
 
 			defer res.Body.Close()
