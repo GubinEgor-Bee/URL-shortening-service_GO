@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/GubinEgor-Bee/URL-shortening-service_GO/internal/config"
 	"github.com/go-chi/chi/v5"
 	"io"
 	"log"
@@ -13,7 +14,6 @@ import (
 const (
 	alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 	idLength = 8
-	baseURL  = "http://localhost:8080"
 )
 
 var (
@@ -31,30 +31,32 @@ func generateShortID() string {
 
 }
 
-func handlePost(res http.ResponseWriter, req *http.Request) {
-	rawBody, err := io.ReadAll(req.Body)
-	if err != nil {
-		http.Error(res, err.Error(), http.StatusBadRequest)
-		return
+func handlePost(baseAdr string) http.HandlerFunc {
+	return func(res http.ResponseWriter, req *http.Request) {
+		rawBody, err := io.ReadAll(req.Body)
+		if err != nil {
+			http.Error(res, err.Error(), http.StatusBadRequest)
+			return
+		}
+		defer req.Body.Close()
+
+		body := string(rawBody)
+		if _, err := url.ParseRequestURI(body); err != nil {
+			http.Error(res, "invalid url", http.StatusBadRequest)
+			return
+		}
+
+		id := generateShortID()
+
+		mu.Lock()
+		urls[id] = body
+		mu.Unlock()
+
+		res.Header().Set("Content-Type", "text/plain")
+		res.WriteHeader(http.StatusCreated)
+		res.Write([]byte(baseAdr + "/" + id))
+
 	}
-	defer req.Body.Close()
-
-	body := string(rawBody)
-	if _, err := url.ParseRequestURI(body); err != nil {
-		http.Error(res, "invalid url", http.StatusBadRequest)
-		return
-	}
-
-	id := generateShortID()
-
-	mu.Lock()
-	urls[id] = body
-	mu.Unlock()
-
-	res.Header().Set("Content-Type", "text/plain")
-	res.WriteHeader(http.StatusCreated)
-	res.Write([]byte(baseURL + "/" + id))
-
 }
 
 func handleGet(res http.ResponseWriter, req *http.Request) {
@@ -75,9 +77,9 @@ func handleGet(res http.ResponseWriter, req *http.Request) {
 	http.Redirect(res, req, url, http.StatusTemporaryRedirect)
 }
 
-func newRouter() chi.Router {
+func newRouter(baseAdr string) chi.Router {
 	r := chi.NewRouter()
-	r.Post("/", handlePost)
+	r.Post("/", handlePost(baseAdr))
 	r.Get("/{id}", handleGet)
 
 	badRequest := func(res http.ResponseWriter, req *http.Request) {
@@ -89,5 +91,6 @@ func newRouter() chi.Router {
 }
 
 func main() {
-	log.Fatal(http.ListenAndServe(":8080", newRouter()))
+	cfg := config.Parse()
+	log.Fatal(http.ListenAndServe(cfg.RunAddress, newRouter(cfg.BaseAddress)))
 }
