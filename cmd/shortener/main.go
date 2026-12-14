@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"github.com/GubinEgor-Bee/URL-shortening-service_GO/internal/config"
 	"github.com/go-chi/chi/v5"
 	"go.uber.org/zap"
@@ -79,11 +80,56 @@ func handleGet(res http.ResponseWriter, req *http.Request) {
 	http.Redirect(res, req, url, http.StatusTemporaryRedirect)
 }
 
+type Request struct {
+	URL string `json:"url"`
+}
+
+type Response struct {
+	Result string `json:"result"`
+}
+
+func handlePostAPI(baseAdr string) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		var request Request
+		var response Response
+
+		defer req.Body.Close()
+		body, err := io.ReadAll(req.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+
+		if err = json.Unmarshal(body, &request); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+
+		shortID := generateShortID()
+
+		mu.Lock()
+		urls[shortID] = request.URL
+		mu.Unlock()
+
+		response.Result = baseAdr + "/" + shortID
+		resp, err := json.Marshal(response)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		w.Write(resp)
+	}
+}
+
 func newRouter(baseAdr string) chi.Router {
 	r := chi.NewRouter()
 	r.Use(WithLogging)
 	r.Post("/", handlePost(baseAdr))
 	r.Get("/{id}", handleGet)
+	r.Post("/api/shorten", handlePostAPI(baseAdr))
 
 	badRequest := func(res http.ResponseWriter, req *http.Request) {
 		http.Error(res, "bad request", http.StatusBadRequest)
