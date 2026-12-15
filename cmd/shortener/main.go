@@ -1,17 +1,20 @@
 package main
 
 import (
+	"compress/gzip"
 	"encoding/json"
-	"github.com/GubinEgor-Bee/URL-shortening-service_GO/internal/config"
-	"github.com/go-chi/chi/v5"
-	"go.uber.org/zap"
 	"io"
 	"log"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/GubinEgor-Bee/URL-shortening-service_GO/internal/config"
+	"github.com/go-chi/chi/v5"
+	"go.uber.org/zap"
 )
 
 const (
@@ -127,6 +130,7 @@ func handlePostAPI(baseAdr string) http.HandlerFunc {
 func newRouter(baseAdr string) chi.Router {
 	r := chi.NewRouter()
 	r.Use(WithLogging)
+	r.Use(gzipHandle)
 	r.Post("/", handlePost(baseAdr))
 	r.Get("/{id}", handleGet)
 	r.Post("/api/shorten", handlePostAPI(baseAdr))
@@ -191,6 +195,45 @@ func WithLogging(h http.Handler) http.Handler {
 		)
 	}
 	return http.HandlerFunc(logFn)
+}
+
+type gzipWriter struct {
+	http.ResponseWriter
+	Writer io.Writer
+}
+
+func (w gzipWriter) Write(b []byte) (int, error) {
+	return w.Writer.Write(b)
+}
+
+func gzipHandle(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		contentEncoding := r.Header.Get("Content-Encoding")
+		if strings.Contains(contentEncoding, "gzip") {
+			data, err := gzip.NewReader(r.Body)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			r.Body = data
+			defer data.Close()
+		}
+
+		acceptEncoding := r.Header.Get("Accept-Encoding")
+		if strings.Contains(acceptEncoding, "gzip") {
+			gz, err := gzip.NewWriterLevel(w, gzip.BestSpeed)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			defer gz.Close()
+			w.Header().Set("Content-Encoding", "gzip")
+			next.ServeHTTP(gzipWriter{ResponseWriter: w, Writer: gz}, r)
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
 }
 
 func main() {
